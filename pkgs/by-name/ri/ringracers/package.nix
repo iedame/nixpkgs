@@ -5,7 +5,6 @@
   fetchFromGitHub,
   cmake,
   curl,
-  nasm,
   game-music-emu,
   libpng,
   SDL2,
@@ -42,7 +41,6 @@ stdenv.mkDerivation (finalAttrs: {
 
   nativeBuildInputs = [
     cmake
-    nasm
     makeBinaryWrapper
     copyDesktopItems
     pkg-config
