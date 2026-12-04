@@ -145,21 +145,16 @@ export WINEDEBUG=-all
 export WINEDLLOVERRIDES="mscoree,mshtml="
 
 wine="wine"
-wine64="wine"
 wineboot="wineboot"
 
 # $PATH is the way for user to control where wine is located (including custom Wine versions).
-# Pure 64-bit Wine (non Wow64) requries skipping 32-bit steps.
-# In such case, wine64 and winebooot will be present, but wine binary will be missing,
-# however it can be present in other PATHs, so it shouldn't be used, to avoid versions mixing.
+# Before Wine 11, pure 64-bit Wine (non Wow64) has wine64 and wineboot, but no wine binary.
+# It can be present in other PATHs, so it shouldn't be used, to avoid versions mixing.
 wine_path=$(dirname "$(command -v $wineboot)")
-wow64=true
 if ! [ -f "$wine_path/$wine" ]; then
-   wine=$wine64
-   wow64=false
+   wine="wine64"
 fi
 
-# resolve 32-bit and 64-bit system32 path
 winever=$($wine --version | grep wine)
 if [ -z "$winever" ]; then
     echo "$wine: Not a wine executable. Check your $wine." >&2
@@ -170,16 +165,23 @@ fi
 # if they are missing
 $wineboot -u
 
-win64_sys_path=$($wine64 winepath -u 'C:\windows\system32' 2> /dev/null)
-win64_sys_path="${win64_sys_path/$'\r'/}"
-if $wow64; then
-  win32_sys_path=$($wine winepath -u 'C:\windows\system32' 2> /dev/null)
-  win32_sys_path="${win32_sys_path/$'\r'/}"
-fi
+windows_path=$($wine winepath -u 'C:\windows' 2> /dev/null)
+windows_path="${windows_path/$'\r'/}"
 
-if [ -z "${win32_sys_path:-}" ] && [ -z "${win64_sys_path:-}" ]; then
+if ! [ -d "$windows_path/system32" ]; then
   echo 'Failed to resolve C:\windows\system32.' >&2
   exit 1
+fi
+
+# 64-bit prefixes have 64-bit DLLs in system32 and 32-bit DLLs in syswow64,
+# which is empty with pure 64-bit Wine. 32-bit prefixes only have system32.
+if [ -d "$windows_path/syswow64" ]; then
+  win64_sys_path="$windows_path/system32"
+  if [ -e "$windows_path/syswow64/kernel32.dll" ]; then
+    win32_sys_path="$windows_path/syswow64"
+  fi
+else
+  win32_sys_path="$windows_path/system32"
 fi
 
 
@@ -266,8 +268,8 @@ uninstall_override() {
 
 print_cleanup_message() {
     declare -a obsolete_paths=($@)
-    if ! $ignore_obsolete && [ -n "${obsolete_paths[@]}" ]; then
-        fold -w $COLUMNS -s <<MSG >&2
+    if ! $ignore_obsolete && [ "${#obsolete_paths[@]}" -gt 0 ]; then
+        fold -w "${COLUMNS:-80}" -s <<MSG >&2
 Obsolete DLLs detected at the specified Wine prefix. These DLLs are no longer needed \
 or managed by the \`setup_dxvk.sh\` script in nixpkgs. You should remove them manually, \
 use the cleanup command, or suppress this message using the \`--ignore-obsolete\` option.
