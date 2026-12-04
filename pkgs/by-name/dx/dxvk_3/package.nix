@@ -40,13 +40,13 @@ let
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "dxvk";
-  version = "3.1.1";
+  version = "3.2";
 
   src = fetchFromGitHub {
     owner = "doitsujin";
     repo = "dxvk";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-a9BWTdL1ZSA0Rsf2+N/udDPgSEEEU4idWBzXu8C0pY4=";
+    hash = "sha256-oXU+dcRYKVa4fC0cNx4mc1493GhLviFd3CGZSVAORjY=";
     fetchSubmodules = true; # Needed for the DirectX headers, libdisplay-info, and dxbc-spirv
   };
 
@@ -91,7 +91,11 @@ stdenv.mkDerivation (finalAttrs: {
     mkdir -p include/spirv/include include/vulkan/include
   '';
 
-  mesonFlags = lib.optionals (!hostPlatform.isWindows) [
+  mesonFlags = [
+    # Needs hwdata for manufacturer names, which DXVK does not use
+    (lib.mesonEnable "libdisplay-info:pnp-ids" false)
+  ]
+  ++ lib.optionals (!hostPlatform.isWindows) [
     (lib.mesonEnable "native_glfw" glfwSupport)
     (lib.mesonEnable "native_sdl2" sdl2Support)
     (lib.mesonEnable "native_sdl3" sdl3Support)
