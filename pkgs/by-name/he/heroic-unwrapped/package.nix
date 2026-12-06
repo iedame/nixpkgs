@@ -156,8 +156,6 @@ stdenv.mkDerivation (finalAttrs: {
     "--add-flags"
     # Electron >= 38 runs natively on Wayland by default, so don't gate on NIXOS_OZONE_WL.
     "\${WAYLAND_DISPLAY:+--enable-features=WaylandWindowDecorations --enable-wayland-ime=true}"
-  ]
-  ++ lib.optionals stdenv.hostPlatform.isx86_64 [
     "--suffix"
     "PATH"
     ":"
