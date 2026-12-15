@@ -18,7 +18,7 @@ let
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "onetbb";
-  version = "2022.3.0";
+  version = "2023.2.0";
 
   outputs = [
     "out"
@@ -29,7 +29,7 @@ stdenv.mkDerivation (finalAttrs: {
     owner = "uxlfoundation";
     repo = "oneTBB";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-HIHF6KHlEI4rgQ9Epe0+DmNe1y95K9iYa4V/wFnJfEU=";
+    hash = "sha256-5rCIlKOgWYtuOzLhtdddX0lhkLRSBS/5Bty2XyMG+rY=";
   };
 
   patches = [
@@ -67,10 +67,14 @@ stdenv.mkDerivation (finalAttrs: {
 
   dontUseNinjaCheck = true;
 
-  # The memory leak test fails on static Linux, despite passing on
-  # dynamic Musl.
-  disabledTests = lib.optionals (stdenv.hostPlatform.isLinux && stdenv.hostPlatform.isStatic) [
+  # These compare against the real CPU count, but HWLOC_SYNTHETIC below fakes
+  # a single CPU for hwloc
+  disabledTests = [
     "test_arena_constraints"
+    # Thread Composability Manager
+    "test_basic_apis"
+    "test_constrained_requests"
+    "test_rb"
   ];
 
   # Disable failing tests on musl
@@ -91,6 +95,9 @@ stdenv.mkDerivation (finalAttrs: {
   ]
   ++ lib.optionals stdenv.hostPlatform.isDarwin [
     (lib.cmakeFeature "CMAKE_INSTALL_NAME_DIR" "${placeholder "out"}/lib")
+    # Thread Composability Manager only links with GNU-style linkers
+    # (--version-script); upstream only ships it for Linux and Windows
+    (lib.cmakeBool "TCM_BUILD" false)
   ];
 
   env = {
