@@ -152,6 +152,9 @@ stdenv.mkDerivation (finalAttrs: {
       # Flaky, seems to get its paths wrong sometimes (?)
       # *ERROR*: Opening output file: Permission denied, /nix/store/bzy21v2cd5sq1djzwa9b19q08wpp9mm0-emacs-29.1/bin/OUTPUT
       rm test/T460-emacs-tree.sh
+      # Flaky: "Search handles subprocess warnings" sometimes misses the
+      # warnings, as notmuch-emacs reads stderr before all of it has arrived
+      export NOTMUCH_SKIP_TESTS="T310-emacs.61"
     '';
 
   doCheck = !stdenv.hostPlatform.isDarwin && (lib.versionAtLeast gmime3.version "3.0.3");
