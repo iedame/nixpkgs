@@ -77,16 +77,16 @@ stdenv.mkDerivation (finalAttrs: {
     patchShebangs configure test/
 
     substituteInPlace lib/Makefile.local \
-      --replace '-install_name $(libdir)' "-install_name $out/lib"
+      --replace-fail '-install_name $(libdir)' "-install_name $out/lib"
 
     # do not override CFLAGS of the Makefile created by mkmf
     substituteInPlace bindings/Makefile.local \
-      --replace 'CFLAGS="$(CFLAGS) -pipe -fno-plt -fPIC"' ""
+      --replace-fail 'CFLAGS="$(CFLAGS) -pipe -fno-plt -fPIC"' ""
   ''
   + lib.optionalString withEmacs ''
     substituteInPlace emacs/notmuch-emacs-mua \
-      --replace 'EMACS:-emacs' 'EMACS:-${emacs}/bin/emacs' \
-      --replace 'EMACSCLIENT:-emacsclient' 'EMACSCLIENT:-${emacs}/bin/emacsclient'
+      --replace-fail 'EMACS:-emacs' 'EMACS:-${emacs}/bin/emacs' \
+      --replace-fail 'EMACSCLIENT:-emacsclient' 'EMACSCLIENT:-${emacs}/bin/emacsclient'
   ''
   + lib.optionalString stdenv.hostPlatform.isDarwin ''
     # The configure script runs the minimal test program
@@ -96,7 +96,7 @@ stdenv.mkDerivation (finalAttrs: {
     # Since asan and tsan are supported on Darwin the runtime
     # check is skipped as follows:
     substituteInPlace configure \
-      --replace './minimal' 'true'
+      --replace-fail './minimal' 'true'
   '';
 
   configureFlags = [
