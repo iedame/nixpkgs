@@ -1,0 +1,633 @@
+From ff2a72de9adc1e613af55e1a3b4c0539cae6444e Mon Sep 17 00:00:00 2001
+From: Vassili Anastasis <thinker@javacomputers.com.au>
+Date: Tue, 1 Sep 2026 18:05:12 +1000
+Subject: [PATCH 1/2] Fix GTK3 regressions and runtime handling
+
+---
+ src/Makefile.am     |  27 +++++++
+ src/xsane-gamma.c   |  77 +++++++++++++++-----
+ src/xsane-preview.c | 171 ++++++++++++++++++++++++++++++++++++--------
+ src/xsane.c         |  28 ++++++++
+ 4 files changed, 257 insertions(+), 46 deletions(-)
+
+diff --git a/src/Makefile.am b/src/Makefile.am
+index ca9da13..64a6434 100644
+--- a/src/Makefile.am
++++ b/src/Makefile.am
+@@ -3,3 +3,30 @@ xsane_SOURCES=gimpruler.c xsane-back-gtk.c xsane.c xsane-email-project.c xsane-f
+ 
+ xsane_CFLAGS=$(GTK3_CFLAGS) $(SANE_CFLAGS)  $(JPEG_CFLAGS) $(PNG_CFLAGS) $(LCMS2_CFLAGS) $(TIFF_CFLAGS) $(GIMP_CFLAGS)
+ xsane_LDADD=$(GTK3_LIBS) $(SANE_LIBS) ../lib/liblib.a $(JPEG_LIBS) $(PNG_LIBS) $(LCMS2_LIBS) $(TIFF_LIBS)  $(GIMP_LIBS)
++
++# Install XSane runtime resources
++#
++# Use the configured installation prefix rather than a source-tree
++# runtime directory.  For --prefix=/usr/local this gives:
++#
++#   /usr/local/bin/xsane
++#   /usr/local/share/sane/xsane/
++#   /usr/local/share/locale/
++#   /usr/local/share/doc/xsane/
++#
++AM_CPPFLAGS = \
++	-DPATH_SANE_DATA_DIR=$(datadir)/sane \
++	-DPATH_XSANE_DOC_DIR=$(docdir) \
++	-DLOCALEDIR=$(localedir)
++
++# Current XSane master does not install its XPM/PNM resources.
++# Install all scanner/vendor/application logos and start/calibration
++# images into the directory expected by PATH_SANE_DATA_DIR.
++install-data-hook:
++	$(MKDIR_P) "$(DESTDIR)$(datadir)/sane/xsane"
++	@for f in $(srcdir)/*.xpm $(srcdir)/*.pnm; do \
++		if test -f "$$f"; then \
++			echo "  INSTALL DATA $$f"; \
++			$(INSTALL_DATA) "$$f" "$(DESTDIR)$(datadir)/sane/xsane/"; \
++		fi; \
++	done
+diff --git a/src/xsane-gamma.c b/src/xsane-gamma.c
+index f8f5f19..d5ce483 100644
+--- a/src/xsane-gamma.c
++++ b/src/xsane-gamma.c
+@@ -740,13 +740,39 @@ static gboolean xsane_hist_configure_event_cb(GtkWidget *widget, GdkEventConfigu
+   if (hist->surface)
+     cairo_surface_destroy(hist->surface);
+ 
+-  GtkRequisition wanted_size;
+-  gtk_widget_get_preferred_size(widget, NULL, &wanted_size);
++  /*
++   * GTK3 histogram backing-surface fix:
++   *
++   * The old GTK3 port created the backing Cairo surface using the
++   * widget's preferred size.  The actual GtkDrawingArea can be wider
++   * or taller than that, leaving part of the widget outside the
++   * backing surface and producing black/stale rectangular artifacts.
++   *
++   * Always size the backing surface to the real allocation.
++   */
++  gint surface_width  = gtk_widget_get_allocated_width(widget);
++  gint surface_height = gtk_widget_get_allocated_height(widget);
++
++  if (event)
++  {
++    if (event->width > 0)
++      surface_width = event->width;
++
++    if (event->height > 0)
++      surface_height = event->height;
++  }
++
++  surface_width  = MAX(surface_width,  1);
++  surface_height = MAX(surface_height, 1);
++
++  DBG(DBG_info,
++      "histogram backing surface: %dx%d\n",
++      surface_width, surface_height);
+ 
+   hist->surface = gdk_window_create_similar_surface(gtk_widget_get_window(widget),
+                                                      CAIRO_CONTENT_COLOR,
+-                                                     wanted_size.width  /* gtk_widget_get_allocated_width(widget)  */,
+-                                                     wanted_size.height /* gtk_widget_get_allocated_height(widget) */);
++                                                     surface_width,
++                                                     surface_height);
+ 
+   /* Initialize the surface to white */
+   xsane_clear_histogram(hist);
+@@ -763,11 +789,28 @@ static gboolean xsane_hist_draw_cb(GtkWidget *widget, cairo_t *cr, gpointer data
+ 
+   DBG(DBG_proc, "xsane_hist_draw_cb\n");
+ 
+-  if (!hist->surface) return FALSE;
++  /*
++   * Paint the complete widget background first.  This avoids exposed
++   * GTK theme areas if the backing surface has not yet caught up with
++   * a resize/configure event.
++   */
++  GtkAllocation allocation;
++  gtk_widget_get_allocation(widget, &allocation);
++
++  GtkStyleContext *style = gtk_widget_get_style_context(widget);
++  gtk_render_background(style, cr,
++                        0, 0,
++                        allocation.width,
++                        allocation.height);
++
++  if (!hist->surface)
++    return FALSE;
+ 
++  cairo_save(cr);
+   cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+   cairo_set_source_surface(cr, hist->surface, 0, 0);
+   cairo_paint(cr);
++  cairo_restore(cr);
+ 
+   return FALSE;
+ }
+@@ -1878,23 +1921,23 @@ static void xsane_enhancement_update(void)
+ 
+   xsane.block_enhancement_update = TRUE;
+ 
+-  gtk_adjustment_set_value(GTK_ADJUSTMENT(xsane.gamma_widget),      xsane.gamma);
+-  gtk_adjustment_set_value(GTK_ADJUSTMENT(xsane.brightness_widget), xsane.brightness);
+-  gtk_adjustment_set_value(GTK_ADJUSTMENT(xsane.contrast_widget),   xsane.contrast);
++  gtk_range_set_value(GTK_RANGE(xsane.gamma_widget),      xsane.gamma);
++  gtk_range_set_value(GTK_RANGE(xsane.brightness_widget), xsane.brightness);
++  gtk_range_set_value(GTK_RANGE(xsane.contrast_widget),   xsane.contrast);
+ 
+   if ( (xsane.xsane_channels > 1) && (!xsane.enhancement_rgb_default) )
+   {
+-    gtk_adjustment_set_value(GTK_ADJUSTMENT(xsane.gamma_red_widget),      xsane.gamma_red);
+-    gtk_adjustment_set_value(GTK_ADJUSTMENT(xsane.brightness_red_widget), xsane.brightness_red);
+-    gtk_adjustment_set_value(GTK_ADJUSTMENT(xsane.contrast_red_widget),   xsane.contrast_red);
++    gtk_range_set_value(GTK_RANGE(xsane.gamma_red_widget),      xsane.gamma_red);
++    gtk_range_set_value(GTK_RANGE(xsane.brightness_red_widget), xsane.brightness_red);
++    gtk_range_set_value(GTK_RANGE(xsane.contrast_red_widget),   xsane.contrast_red);
+ 
+-    gtk_adjustment_set_value(GTK_ADJUSTMENT(xsane.gamma_green_widget),      xsane.gamma_green);
+-    gtk_adjustment_set_value(GTK_ADJUSTMENT(xsane.brightness_green_widget), xsane.brightness_green);
+-    gtk_adjustment_set_value(GTK_ADJUSTMENT(xsane.contrast_green_widget),   xsane.contrast_green);
++    gtk_range_set_value(GTK_RANGE(xsane.gamma_green_widget),      xsane.gamma_green);
++    gtk_range_set_value(GTK_RANGE(xsane.brightness_green_widget), xsane.brightness_green);
++    gtk_range_set_value(GTK_RANGE(xsane.contrast_green_widget),   xsane.contrast_green);
+ 
+-    gtk_adjustment_set_value(GTK_ADJUSTMENT(xsane.gamma_blue_widget),      xsane.gamma_blue);
+-    gtk_adjustment_set_value(GTK_ADJUSTMENT(xsane.brightness_blue_widget), xsane.brightness_blue);
+-    gtk_adjustment_set_value(GTK_ADJUSTMENT(xsane.contrast_blue_widget),   xsane.contrast_blue);
++    gtk_range_set_value(GTK_RANGE(xsane.gamma_blue_widget),      xsane.gamma_blue);
++    gtk_range_set_value(GTK_RANGE(xsane.brightness_blue_widget), xsane.brightness_blue);
++    gtk_range_set_value(GTK_RANGE(xsane.contrast_blue_widget),   xsane.contrast_blue);
+   }
+ 
+   xsane.block_enhancement_update = FALSE;
+diff --git a/src/xsane-preview.c b/src/xsane-preview.c
+index 26f53c4..18ebfe2 100644
+--- a/src/xsane-preview.c
++++ b/src/xsane-preview.c
+@@ -1046,8 +1046,8 @@ static void preview_display_image(Preview *p)
+   {
+     p->image_height   = p->image_y;
+ 
+-    p->image_data_raw = realloc(p->image_data_raw, 6 * (guint) p->image_width * (guint) p->image_height);
+-    p->image_data_enh = realloc(p->image_data_enh, 3 * (guint) p->image_width * (guint) p->image_height);
++    p->image_data_raw = realloc(p->image_data_raw, (size_t) 6 * (size_t) p->image_width * (size_t) p->image_height);
++    p->image_data_enh = realloc(p->image_data_enh, (size_t) 3 * (size_t) p->image_width * (size_t) p->image_height);
+     assert(p->image_data_raw);
+     assert(p->image_data_enh);
+   }
+@@ -1199,8 +1199,8 @@ static int preview_increment_image_y(Preview *p)
+ 
+   if (p->params.lines <= 0 && p->image_y >= p->image_height) /* backend said it does not know image height */
+   {
+-    size_t offset = (size_t) (3 * p->image_width*p->image_height);
+-    size_t extra_size = (size_t) (3 * 32 * p->image_width);
++    size_t offset = (size_t) 3 * (size_t) p->image_width * (size_t) p->image_height;
++    size_t extra_size = (size_t) 3 * (size_t) 32 * (size_t) p->image_width;
+     p->image_height += 32;
+ 
+     p->image_data_raw = realloc(p->image_data_raw, (offset + extra_size) * 2);
+@@ -1689,9 +1689,65 @@ static int preview_get_memory(Preview *p)
+     p->preview_row = 0;
+   }
+ 
+-  p->image_data_raw = malloc((size_t) (6 * p->image_width * p->image_height));
+-  p->image_data_enh = malloc((size_t) (3 * p->image_width * p->image_height));
+-  p->preview_row    = malloc((size_t) (3 * p->preview_window_width));
++  /*
++   * Calculate image allocation sizes using size_t from the beginning.
++   *
++   * The historical expression:
++   *
++   *   (size_t) (6 * width * height)
++   *
++   * performs the multiplication as signed int before the cast.  Large
++   * scanner images therefore overflow INT_MAX and may become a huge
++   * size_t allocation request, causing a false ENOMEM.
++   */
++  if ((p->image_width <= 0) || (p->image_height <= 0) ||
++      (p->preview_window_width <= 0))
++  {
++    DBG(DBG_error,
++        "invalid preview dimensions: image=%dx%d window_width=%d\n",
++        p->image_width, p->image_height, p->preview_window_width);
++    return -1;
++  }
++
++  const size_t image_width  = (size_t) p->image_width;
++  const size_t image_height = (size_t) p->image_height;
++  const size_t window_width = (size_t) p->preview_window_width;
++
++  if (image_width > SIZE_MAX / image_height)
++  {
++    DBG(DBG_error,
++        "preview pixel-count overflow: %zu x %zu\n",
++        image_width, image_height);
++    return -1;
++  }
++
++  const size_t pixels = image_width * image_height;
++
++  if ((pixels > SIZE_MAX / 6) ||
++      (pixels > SIZE_MAX / 3) ||
++      (window_width > SIZE_MAX / 3))
++  {
++    DBG(DBG_error,
++        "preview allocation-size overflow: pixels=%zu window_width=%zu\n",
++        pixels, window_width);
++    return -1;
++  }
++
++  const size_t raw_size = pixels * 6;
++  const size_t enh_size = pixels * 3;
++  const size_t row_size = window_width * 3;
++
++  DBG(DBG_info,
++      "preview allocation: %zux%zu pixels=%zu raw=%zu enh=%zu row=%zu total=%zu bytes\n",
++      image_width, image_height, pixels,
++      raw_size, enh_size, row_size,
++      raw_size + enh_size + row_size);
++
++  errno = 0;
++
++  p->image_data_raw = malloc(raw_size);
++  p->image_data_enh = malloc(enh_size);
++  p->preview_row    = malloc(row_size);
+ 
+   if ( (!p->image_data_raw) || (!p->image_data_enh) || (!p->preview_row) )
+   {
+@@ -1721,8 +1777,8 @@ static int preview_get_memory(Preview *p)
+     return -1; /* error */
+   }
+ 
+-  memset(p->image_data_raw, 0x80, (size_t) (6*p->image_width*p->image_height)); /* clean memory */
+-  memset(p->image_data_enh, 0x80, (size_t) (3*p->image_width*p->image_height)); /* clean memory */
++  memset(p->image_data_raw, 0x80, raw_size); /* clean memory */
++  memset(p->image_data_enh, 0x80, enh_size); /* clean memory */
+ 
+   return 0; /* ok */
+ }
+@@ -1847,8 +1903,8 @@ static void preview_scan_start(Preview *p)
+   }
+   else if (p->scanning == FALSE) /* single pass scan or first run in 3 pass mode */
+   {
+-    memset(p->image_data_raw, 0x80, (size_t) (6*p->image_width*p->image_height)); /* clean memory */
+-    memset(p->image_data_enh, 0x80, (size_t) (3*p->image_width*p->image_height)); /* clean memory */
++    memset(p->image_data_raw, 0x80, (size_t) 6 * (size_t) p->image_width * (size_t) p->image_height); /* clean memory */
++    memset(p->image_data_enh, 0x80, (size_t) 3 * (size_t) p->image_width * (size_t) p->image_height); /* clean memory */
+   }
+ 
+   /* we do not have any active selection (image is redrawn while scanning) */
+@@ -4763,7 +4819,7 @@ static void preview_save_image_file(const Preview *p, FILE *out)
+                  (int) time(NULL),
+                  p->image_width, p->image_height);
+ 
+-    fwrite(p->image_data_raw, 6, (size_t) (p->image_width*p->image_height), out);
++    fwrite(p->image_data_raw, 6, (size_t) p->image_width * (size_t) p->image_height, out);
+     fclose(out);
+   }
+ }
+@@ -5814,29 +5870,86 @@ static void preview_init_window_size(Preview* p)
+ {
+   DBG(DBG_proc, "preview_init_window_size\n");
+ 
+-  int i;
+-  gint min_width, min_height;
+-  GdkRectangle geometry;
++  gint min_width = G_MAXINT;
++  gint min_height = G_MAXINT;
++
++  /*
++   * Handle monitor geometry robustly under GTK3/Wayland:
++   *
++   * gdk_display_get_primary_monitor() is allowed to return NULL.
++   * The old code passed that NULL directly to
++   * gdk_monitor_get_workarea(), leaving workarea undefined and
++   * producing negative/garbage preview dimensions.
++   *
++   * Instead inspect every valid monitor and choose dimensions that
++   * fit on all attached displays.
++   */
++  GdkDisplay *display = gdk_display_get_default();
+ 
+-  /* ensure preview window fits on displays, account for multi-head */
+-  GdkRectangle workarea;
+-  gdk_monitor_get_workarea(gdk_display_get_primary_monitor(gdk_display_get_default()), &workarea);
+-  min_width = workarea.width;
+-  min_height = workarea.height;
++  if (display)
++  {
++    const gint n_monitors = gdk_display_get_n_monitors(display);
+ 
+-  GdkDisplay *display = gdk_display_get_default();
+-  for (i = 0; i < gdk_display_get_n_monitors(display); i++)
++    for (gint i = 0; i < n_monitors; i++)
++    {
++      GdkMonitor *monitor = gdk_display_get_monitor(display, i);
++
++      if (monitor)
++      {
++        GdkRectangle workarea = { 0, 0, 0, 0 };
++
++        gdk_monitor_get_workarea(monitor, &workarea);
++
++        if ((workarea.width > 0) && (workarea.height > 0))
++        {
++          min_width  = MIN(min_width,  workarea.width);
++          min_height = MIN(min_height, workarea.height);
++        }
++      }
++    }
++  }
++
++  /*
++   * Fallback for compositors/backends that do not expose a usable
++   * monitor workarea at this stage of window construction.
++   */
++  if ((min_width == G_MAXINT) || (min_height == G_MAXINT) ||
++      (min_width <= 0) || (min_height <= 0))
++  {
++    GdkScreen *screen = gdk_screen_get_default();
++
++    if (screen)
++    {
++      min_width  = gdk_screen_get_width(screen);
++      min_height = gdk_screen_get_height(screen);
++    }
++  }
++
++  /*
++   * Final defensive fallback.  Never allow undefined or negative
++   * geometry to enter the preview calculations.
++   */
++  if (min_width <= 0)
+   {
+-    GdkMonitor *monitor = gdk_display_get_monitor(display, i);
+-    gdk_monitor_get_geometry(monitor, &geometry);
+-    min_width = MIN(min_width, geometry.width);
+-    min_height = MIN(min_height, geometry.height);
++    min_width = 1024;
+   }
+ 
+-  p->preview_window_width  = (int) (0.3 * min_width);
+-  p->preview_window_height = (int) (0.5 * min_height);
++  if (min_height <= 0)
++  {
++    min_height = 768;
++  }
++
++  p->preview_window_width  = MAX(320, (int) (0.3 * min_width));
++  p->preview_window_height = MAX(300, (int) (0.5 * min_height));
++
++  DBG(DBG_info,
++      "preview monitor geometry: usable=%dx%d initial-preview=%dx%d\n",
++      min_width, min_height,
++      p->preview_window_width, p->preview_window_height);
+ 
+-  gtk_widget_set_size_request(GTK_WIDGET(p->window), p->preview_window_width, p->preview_window_height);
++  gtk_widget_set_size_request(GTK_WIDGET(p->window),
++                              p->preview_window_width,
++                              p->preview_window_height);
+ 
+   DBG(DBG_info, "preview_init_window_size: width = %d, height = %d\n",
+       p->preview_window_width, p->preview_window_height);
+diff --git a/src/xsane.c b/src/xsane.c
+index 60e8436..83cdaf6 100644
+--- a/src/xsane.c
++++ b/src/xsane.c
+@@ -6196,6 +6196,34 @@ void xsane_interface(int argc, char **argv)
+ 
+ int main(int argc, char **argv)
+ {
++
++#ifndef _WIN32
++  /*
++   * Preserve XSane window-position compatibility
++   *
++   * XSane 0.999 used GTK2.  On a Wayland desktop GTK2 applications
++   * run through XWayland, which provides the global coordinates that
++   * XSane's existing .drc window-position save/restore code requires.
++   *
++   * GTK3 otherwise selects its native Wayland backend, where
++   * gtk_window_get_position() cannot return meaningful global X/Y
++   * coordinates and gtk_window_move() cannot restore them.
++   *
++   * Preserve the historical XSane behaviour by preferring X11 when
++   * running inside a Wayland desktop.  An explicitly supplied
++   * GDK_BACKEND is respected, so:
++   *
++   *   GDK_BACKEND=wayland xsane
++   *
++   * can still be used to request native Wayland deliberately.
++   */
++  if (getenv("WAYLAND_DISPLAY") &&
++      (!getenv("GDK_BACKEND") || !*getenv("GDK_BACKEND")))
++  {
++    setenv("GDK_BACKEND", "x11", 1);
++  }
++#endif
++
+   DBG_init();
+ 
+   DBG(DBG_error, "This is xsane version %s\n", XSANE_VERSION);
+-- 
+GitLab
+
+
+From 7459a15d1457fbd819a7adc99b322ad9fef59f1d Mon Sep 17 00:00:00 2001
+From: Vassili Anastasis <thinker@javacomputers.com.au>
+Date: Tue, 1 Sep 2026 20:38:15 +1000
+Subject: [PATCH 2/2] Fix device setting persistence and preview selection
+
+---
+ src/xsane-device-preferences.c |  2 +-
+ src/xsane-preview.c            | 87 ++++++++++++++++++++++++++++++----
+ 2 files changed, 79 insertions(+), 10 deletions(-)
+
+diff --git a/src/xsane-device-preferences.c b/src/xsane-device-preferences.c
+index f2b4177..a7d1d78 100644
+--- a/src/xsane-device-preferences.c
++++ b/src/xsane-device-preferences.c
+@@ -328,7 +328,7 @@ static int xsane_device_preferences_save_values(Wire *w, SANE_Handle device)
+           str_size = ((size_t) opt->size + 1024) & (size_t) ~1023;
+ 
+           char *new_str = realloc(str, str_size);
+-          if (new_str)
++          if (!new_str)
+           {
+             /* Malloc failed, so return an error. */
+             w->status = ENOMEM;
+diff --git a/src/xsane-preview.c b/src/xsane-preview.c
+index 18ebfe2..adcdd62 100644
+--- a/src/xsane-preview.c
++++ b/src/xsane-preview.c
+@@ -192,6 +192,7 @@ static void preview_transform_coordinate_window_to_image(const Preview *p, const
+ 
+ /* ---------------------------------------------------------------------------------------------------------------------- */
+ 
++static void preview_normalize_selection(Preview *p, gboolean update_drag_edges);
+ static void preview_bound_selection(Preview *p);
+ static void preview_draw_rect(Preview *p, cairo_t *cr, double coord[4], gboolean is_maximum);
+ static void preview_draw_selection(Preview *p);
+@@ -671,10 +672,72 @@ static void preview_transform_coordinate_window_to_image(const Preview *p, const
+ 
+ /* ---------------------------------------------------------------------------------------------------------------------- */
+ 
++static void preview_normalize_selection(Preview *p, gboolean update_drag_edges)
++{
++ double tmp;
++
++  /*
++   * Keep selection coordinates canonical:
++   *
++   *   [0] <= [2]   left <= right
++   *   [1] <= [3]   top  <= bottom
++   *
++   * When an actively dragged edge crosses its opposite edge, move the
++   * active-edge index as well.  This preserves the stationary anchor and
++   * allows selections to be drawn/resized in every direction, including
++   * towards the scanner origin (0,0).
++   */
++  if (p->selection.coordinate[0] > p->selection.coordinate[2])
++  {
++    tmp = p->selection.coordinate[0];
++    p->selection.coordinate[0] = p->selection.coordinate[2];
++    p->selection.coordinate[2] = tmp;
++
++    if (update_drag_edges)
++    {
++      if (p->selection_xedge == 0)
++      {
++        p->selection_xedge = 2;
++      }
++      else if (p->selection_xedge == 2)
++      {
++        p->selection_xedge = 0;
++      }
++    }
++  }
++
++  if (p->selection.coordinate[1] > p->selection.coordinate[3])
++  {
++    tmp = p->selection.coordinate[1];
++    p->selection.coordinate[1] = p->selection.coordinate[3];
++    p->selection.coordinate[3] = tmp;
++
++    if (update_drag_edges)
++    {
++      if (p->selection_yedge == 1)
++      {
++        p->selection_yedge = 3;
++      }
++      else if (p->selection_yedge == 3)
++      {
++        p->selection_yedge = 1;
++      }
++    }
++  }
++}
++
++/* ---------------------------------------------------------------------------------------------------------------------- */
++
+ static void preview_bound_selection(Preview *p)
+ {
+   DBG(DBG_proc, "preview_bound_selection\n");
+ 
++  /*
++   * Backend, preset and restored selections must never be allowed to
++   * propagate reversed geometry to SANE.
++   */
++  preview_normalize_selection(p, FALSE);
++
+   p->selection.active = ( (p->selection.coordinate[0] != p->selection.coordinate[2]) &&
+                           (p->selection.coordinate[1] != p->selection.coordinate[3]) );
+ 
+@@ -2826,6 +2889,12 @@ static gint preview_motion_event_handler(GtkWidget *window, GdkEvent *event, gpo
+           p->selection.coordinate[p->selection_yedge] = preview_point[1];
+         }
+ 
++        /*
++         * If the pointer crosses the opposite side of the selection,
++         * exchange the coordinates and continue dragging the new edge.
++         */
++        preview_normalize_selection(p, TRUE);
++
+         if (p->ratio) /* forced preview ratio ? */
+         {
+           if ( (p->selection_xedge == 0) && (p->selection_yedge == 0) ) /* top left corner */
+@@ -2838,11 +2907,11 @@ static gint preview_motion_event_handler(GtkWidget *window, GdkEvent *event, gpo
+             {
+               p->selection.coordinate[3] = p->scanner_surface[3];
+ 
+-              const double height = geom_get_width_of_surface(p->selection.coordinate);
++              const double height = geom_get_height_of_surface(p->selection.coordinate);
+               p->selection.coordinate[0] = p->selection.coordinate[2] - height * p->ratio;
+             }
+           }
+-          else if ( (p->selection_xedge == 3) && (p->selection_yedge == 1) )/* top right corner */
++          else if ( (p->selection_xedge == 2) && (p->selection_yedge == 1) )/* top right corner */
+           {
+             const double width = geom_get_width_of_surface(p->selection.coordinate);
+ 
+@@ -2852,7 +2921,7 @@ static gint preview_motion_event_handler(GtkWidget *window, GdkEvent *event, gpo
+             {
+               p->selection.coordinate[3] = p->scanner_surface[3];
+ 
+-              const double height = geom_get_width_of_surface(p->selection.coordinate);
++              const double height = geom_get_height_of_surface(p->selection.coordinate);
+               p->selection.coordinate[2] = p->selection.coordinate[0] + height * p->ratio;
+             }
+           }
+@@ -2866,7 +2935,7 @@ static gint preview_motion_event_handler(GtkWidget *window, GdkEvent *event, gpo
+             {
+               p->selection.coordinate[1] = p->scanner_surface[1];
+ 
+-              const double height = geom_get_width_of_surface(p->selection.coordinate);
++              const double height = geom_get_height_of_surface(p->selection.coordinate);
+               p->selection.coordinate[0] = p->selection.coordinate[2] - height * p->ratio;
+             }
+           }
+@@ -2880,7 +2949,7 @@ static gint preview_motion_event_handler(GtkWidget *window, GdkEvent *event, gpo
+             {
+               p->selection.coordinate[1] = p->scanner_surface[1];
+ 
+-              const double height = geom_get_width_of_surface(p->selection.coordinate);
++              const double height = geom_get_height_of_surface(p->selection.coordinate);
+               p->selection.coordinate[2] = p->selection.coordinate[0] + height * p->ratio;
+             }
+           }
+@@ -2894,7 +2963,7 @@ static gint preview_motion_event_handler(GtkWidget *window, GdkEvent *event, gpo
+             {
+               p->selection.coordinate[3] = p->scanner_surface[3];
+ 
+-              const double height = geom_get_width_of_surface(p->selection.coordinate);
++              const double height = geom_get_height_of_surface(p->selection.coordinate);
+               p->selection.coordinate[0] = p->selection.coordinate[2] - height * p->ratio;
+             }
+           }
+@@ -2908,13 +2977,13 @@ static gint preview_motion_event_handler(GtkWidget *window, GdkEvent *event, gpo
+             {
+               p->selection.coordinate[3] = p->scanner_surface[3];
+ 
+-              const double height = geom_get_width_of_surface(p->selection.coordinate);
++              const double height = geom_get_height_of_surface(p->selection.coordinate);
+               p->selection.coordinate[2] = p->selection.coordinate[0] + height * p->ratio;
+             }
+           }
+           else if (p->selection_yedge == 1) /* top edge */
+           {
+-            const double height = geom_get_width_of_surface(p->selection.coordinate);
++            const double height = geom_get_height_of_surface(p->selection.coordinate);
+ 
+             p->selection.coordinate[2] = p->selection.coordinate[0] + height * p->ratio;
+ 
+@@ -2928,7 +2997,7 @@ static gint preview_motion_event_handler(GtkWidget *window, GdkEvent *event, gpo
+           }
+           else if (p->selection_yedge == 3) /* bottom edge */
+           {
+-            const double height = geom_get_width_of_surface(p->selection.coordinate);
++            const double height = geom_get_height_of_surface(p->selection.coordinate);
+ 
+             p->selection.coordinate[2] = p->selection.coordinate[0] + height * p->ratio;
+ 
+-- 
+GitLab
+
