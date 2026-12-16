@@ -230,13 +230,22 @@ stdenv.mkDerivation (finalAttrs: {
       done
     ''
 
-    ''
-      substituteInPlace lisp/net/mailcap.el \
-        --replace-fail '"/etc/mime.types"' \
-                       '"/etc/mime.types" "${mailcap}/etc/mime.types"' \
-        --replace-fail '("/etc/mailcap" system)' \
-                       '("/etc/mailcap" system) ("${mailcap}/etc/mailcap" system)'
-    ''
+    (
+      ''
+        substituteInPlace lisp/net/mailcap.el \
+          --replace-fail '"/etc/mime.types"' \
+                         '"/etc/mime.types" "${mailcap}/etc/mime.types"' \
+          --replace-fail '("/etc/mailcap" system)' \
+                         '("/etc/mailcap" system) ("${mailcap}/etc/mailcap" system)'
+      ''
+      # Finding the default by listing /etc/ssl fails in the sandbox on darwin,
+      # and /etc/ssl/cert.pem is always there
+      # https://github.com/NixOS/nixpkgs/issues/520441
+      + lib.optionalString stdenv.hostPlatform.isDarwin ''
+        substituteInPlace lisp/gnus/smime.el \
+          --replace-fail '(car (gnutls-trustfiles))' '"/etc/ssl/cert.pem"'
+      ''
+    )
 
     ""
   ];
