@@ -1,8 +1,7 @@
 {
   "game": {
     "latest": {
-      "linux": "53.17",
-      "darwin": "0.47.05"
+      "linux": "53.17"
     },
     "versions": {
       "53.17": {
@@ -92,10 +91,6 @@
             "linux": {
               "url": "https://www.bay12games.com/dwarves/df_47_05_linux.tar.bz2",
               "outputHash": "sha256-rHSm27fX2WIfQwQFCAMiq1DDX2YyNS/y6pI/bcWv/KM="
-            },
-            "darwin": {
-              "url": "https://www.bay12games.com/dwarves/df_47_05_osx.tar.bz2",
-              "outputHash": "sha256-vHmpKtuWSX1ZVGN46MmrLvZ8oiq/vZdjYW3pwuAOXyQ="
             }
           }
         },
@@ -117,10 +112,6 @@
             "linux": {
               "url": "https://www.bay12games.com/dwarves/df_44_12_linux.tar.bz2",
               "outputHash": "sha256-Wi0Vcw0htBpo2gnOPDtww+Km/RW5XGy/toV47S0tuXk="
-            },
-            "darwin": {
-              "url": "https://www.bay12games.com/dwarves/df_44_12_osx.tar.bz2",
-              "outputHash": "sha256-IY1TGZ9+ufWMA146XUTYgvG2ngfvY/mKZZDWGm/IptU="
             }
           }
         },

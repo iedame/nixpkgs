@@ -6,13 +6,8 @@
   SDL2,
   SDL2_image,
   SDL2_mixer,
-  fmodex,
   dwarf-fortress-unfuck,
   autoPatchelfHook,
-
-  # Our own "unfuck" libs for macOS
-  ncurses,
-  gcc,
 
   dfVersion,
   dfVersions,
@@ -23,7 +18,6 @@ let
     attrNames
     elemAt
     getAttr
-    getLib
     hasAttr
     licenses
     maintainers
@@ -70,11 +64,7 @@ let
       getAttr dfPlatform game.urls
     else
       throw "Unsupported dfPlatform: ${dfPlatform}";
-  exe =
-    if stdenv.hostPlatform.isLinux then
-      if baseVersion >= 50 then "dwarfort" else "libs/Dwarf_Fortress"
-    else
-      "dwarfort.exe";
+  exe = if baseVersion >= 50 then "dwarfort" else "libs/Dwarf_Fortress";
 in
 
 stdenv.mkDerivation {
@@ -89,20 +79,13 @@ stdenv.mkDerivation {
   sourceRoot = ".";
 
   postUnpack = ''
-    directory=${
-      if stdenv.hostPlatform.isLinux then
-        "df_linux"
-      else if stdenv.hostPlatform.isDarwin then
-        "df_osx"
-      else
-        throw "Unsupported system"
-    }
+    directory=df_linux
     if [ -d "$directory" ]; then
       mv "$directory/"* .
     fi
   '';
 
-  nativeBuildInputs = optional stdenv.hostPlatform.isLinux autoPatchelfHook;
+  nativeBuildInputs = [ autoPatchelfHook ];
   buildInputs =
     optionals isAtLeast50 [
       SDL2
@@ -131,31 +114,14 @@ stdenv.mkDerivation {
     [ -f $out/run_df ] && chmod +x $out/run_df
 
     # We don't need any of these since they will just break autoPatchelf on <version 50.
-    [ -d $out/libs ] && rm -rf $out/libs/*.so $out/libs/*.so.* $out/libs/*.dylib
+    [ -d $out/libs ] && rm -rf $out/libs/*.so $out/libs/*.so.*
 
     # Store the original hash
     md5sum $exe | awk '{ print $1 }' > $out/hash.md5.orig
     echo "Original MD5: $(<$out/hash.md5.orig)" >&2
   ''
-  # @matthewbauer: My custom unfucked dwarfort.exe for macOS. Can't use
-  # absolute paths because original doesn't have enough
-  # header space. Someone plz break into Tarn's house & put
-  # -headerpad_max_install_names into his LDFLAGS.
-  + optionalString stdenv.hostPlatform.isDarwin ''
-    ln -s ${getLib ncurses}/lib/libncurses.dylib $out/libs
-    ln -s ${getLib gcc.cc}/lib/libstdc++.6.dylib $out/libs
-    ln -s ${getLib gcc.cc}/lib/libgcc_s.1.dylib $out/libs
-    ln -s ${getLib fmodex}/lib/libfmodex.dylib $out/libs
-
-    install_name_tool \
-      -change /usr/lib/libncurses.5.4.dylib \
-              @executable_path/libs/libncurses.dylib \
-      -change /usr/local/lib/x86_64/libstdc++.6.dylib \
-              @executable_path/libs/libstdc++.6.dylib \
-      $exe
-  ''
   # fmod has the wrong version in 53.17 so autoPatchelf fails
-  + optionalString (versionAtLeast dfVersion "53.17" && stdenv.hostPlatform.isLinux) ''
+  + optionalString (versionAtLeast dfVersion "53.17") ''
     patchelf --replace-needed libfmod.so.13 libfmod.so.14 $out/libfmod_plugin.so
   ''
   + ''

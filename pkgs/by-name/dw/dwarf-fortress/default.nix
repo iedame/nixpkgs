@@ -57,15 +57,7 @@ let
   # The latest Dwarf Fortress version. Maintainers: when a new version comes
   # out, ensure that (unfuck|dfhack|twbt) are all up to date before changing
   # this. Note that unfuck and twbt are not required for 50.
-  latestVersion =
-    self.dfVersions.game.latest.${
-      if stdenv.hostPlatform.isLinux then
-        "linux"
-      else if stdenv.hostPlatform.isDarwin then
-        "darwin"
-      else
-        throw "Unsupported system"
-    };
+  latestVersion = self.dfVersions.game.latest.linux;
 
   # Converts a version to a package name.
   versionToName = version: "dwarf-fortress_${replaceStrings [ "." ] [ "_" ] version}";

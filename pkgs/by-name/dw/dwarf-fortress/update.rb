@@ -227,7 +227,6 @@ class DFVersion < Struct.new(:version, :urls, keyword_init: true)
       systems = {}
       node.css('a').each do |a|
         case a['href']
-        when /osx\.tar/ then systems[:darwin] = DFUrl.new(url: URI.join(base, a['href']).to_s)
         when /linux\.tar/ then systems[:linux] = DFUrl.new(url: URI.join(base, a['href']).to_s)
         end
       end

@@ -114,17 +114,6 @@ go() {
 
   # Only mess with the library paths if we're starting Dwarf Fortress (not Soundsense).
   if [ "$NIXPKGS_DF_GAME" -eq 1 ]; then
-    # Handle library paths on Darwin.
-    if [ "$NIXPKGS_DF_PLATFORM" == df_osx ]; then
-      if [ "${NIXPKGS_DF_PLATFORM_REV%%.*}" -ge 11 ]; then
-        export DYLD_LIBRARY_PATH="$NIXPKGS_DF_ENV/libs"
-        export DYLD_FRAMEWORK_PATH="$NIXPKGS_DF_ENV/libs"
-      else
-        export DYLD_FALLBACK_LIBRARY_PATH="$NIXPKGS_DF_ENV/libs"
-        export DYLD_FALLBACK_FRAMEWORK_PATH="$NIXPKGS_DF_ENV/libs"
-      fi
-    fi
-
     if [ "$NIXPKGS_DF_PLATFORM" == df_linux ]; then
       # We have to preload the audio plugin for audio to work. See Nix Pill #12 for this pattern:
       # https://nixos.org/guides/nix-pills/12-inputs-design-pattern.html
@@ -143,17 +132,7 @@ go() {
   exit 1
 }
 
-# Figure out the Dwarf Fortress directory (df_linux or df_osx).
-os_name="$(@uname@)"
-if [ "$os_name" == Linux ]; then
-  export NIXPKGS_DF_PLATFORM="df_linux"
-elif [ "$os_name" == Darwin ]; then
-  export NIXPKGS_DF_PLATFORM="df_osx"
-else
-  log "Unknown platform: $os_name"
-  exit 1
-fi
-export NIXPKGS_DF_PLATFORM_REV="$(@uname@ -r)"
+export NIXPKGS_DF_PLATFORM="df_linux"
 
 if [[ -v DF_DIR ]] && [ -n "$DF_DIR" ] && { [[ ! -v NIXPKGS_DF_HOME ]] || [ -z "$NIXPKGS_DF_HOME" ]; }; then
   # Compatibility for users that were using DF_DIR, since the dfhack script clobbers this variable.

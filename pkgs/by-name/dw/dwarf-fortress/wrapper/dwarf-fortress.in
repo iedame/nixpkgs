@@ -5,7 +5,7 @@ export NIXPKGS_DF_GAME=1
 source @dfInit@
 
 # All potential important files in DF 50 and below.
-for path in dwarfort dwarfort.exe df *.so* libs raw data/init/* data/!(init|index|announcement); do
+for path in dwarfort df *.so* libs raw data/init/* data/!(init|index|announcement); do
   force_delete=0
   if [[ "$path" == *fmod*.so* ]] && [ "${_NIXPKGS_DF_OPTS[fmod]}" -eq 0 ]; then
     # Delete fmod plugins if we're using SDL_mixer.

@@ -42,15 +42,6 @@ stdenv.mkDerivation {
     "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
   ];
 
-  installPhase =
-    if stdenv.hostPlatform.isDarwin then
-      ''
-        mkdir -p $out/Applications
-        cp -r DwarfTherapist.app $out/Applications
-      ''
-    else
-      null;
-
   dontWrapQtApps = true;
 
   passthru = {

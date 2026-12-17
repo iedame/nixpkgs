@@ -73,8 +73,6 @@ let
           "TEXT"
         else if enableTWBT' then
           "TWBT"
-        else if stdenv.hostPlatform.isDarwin then
-          "STANDARD" # https://www.bay12games.com/dwarves/mantisbt/view.php?id=11680
         else
           null;
       INTRO = enableIntro;
@@ -195,7 +193,6 @@ lib.throwIf (enableTWBT' && !enableDFHack) "dwarf-fortress: TWBT requires DFHack
       cat = "${coreutils}/bin/cat";
       mkdir = "${coreutils}/bin/mkdir";
       printf = "${coreutils}/bin/printf";
-      uname = "${coreutils}/bin/uname";
       SDL2_mixer = "${SDL2_mixer}/lib/libSDL2_mixer.so";
     };
 
