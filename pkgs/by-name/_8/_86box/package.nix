@@ -168,6 +168,7 @@ stdenv.mkDerivation (finalAttrs: {
       with lib.licenses;
       [ gpl2Only ] ++ lib.optional (unfreeEnableDiscord || unfreeEnableRoms) unfree;
     maintainers = with lib.maintainers; [
+      iedame
       jchw
       matteopacini
     ];
