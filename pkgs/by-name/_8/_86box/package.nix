@@ -6,6 +6,7 @@
   kdePackages,
   pkg-config,
   freetype,
+  ghostscript,
   SDL2,
   glib,
   pcre2,
@@ -139,7 +140,13 @@ stdenv.mkDerivation (finalAttrs: {
   # the runpath, so use a wrapper instead.
   preFixup =
     let
-      libPath = lib.makeLibraryPath ([ libpcap ] ++ lib.optional unfreeEnableDiscord discord-gamesdk);
+      libPath = lib.makeLibraryPath (
+        [
+          ghostscript
+          libpcap
+        ]
+        ++ lib.optional unfreeEnableDiscord discord-gamesdk
+      );
       libPathVar = if stdenv.hostPlatform.isDarwin then "DYLD_LIBRARY_PATH" else "LD_LIBRARY_PATH";
     in
     ''
