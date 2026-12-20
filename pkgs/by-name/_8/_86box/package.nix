@@ -5,7 +5,6 @@
   cmake,
   kdePackages,
   pkg-config,
-  makeWrapper,
   freetype,
   SDL2,
   glib,
@@ -64,7 +63,6 @@ stdenv.mkDerivation (finalAttrs: {
   nativeBuildInputs = [
     cmake
     pkg-config
-    makeWrapper
     qt5.wrapQtAppsHook
   ]
   ++ lib.optionals enableWayland [
@@ -145,7 +143,7 @@ stdenv.mkDerivation (finalAttrs: {
       libPathVar = if stdenv.hostPlatform.isDarwin then "DYLD_LIBRARY_PATH" else "LD_LIBRARY_PATH";
     in
     ''
-      makeWrapperArgs+=(--prefix ${libPathVar} : "${libPath}")
+      qtWrapperArgs+=(--prefix ${libPathVar} : "${libPath}")
     '';
 
   meta = {
