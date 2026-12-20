@@ -30,6 +30,7 @@
   libopus,
   libmpg123,
   libgcrypt,
+  nix-update-script,
 
   enableDynarec ? with stdenv.hostPlatform; isx86 || isAarch,
   enableNewDynarec ? enableDynarec && stdenv.hostPlatform.isAarch,
@@ -133,7 +134,12 @@ stdenv.mkDerivation (finalAttrs: {
       tag = "v${finalAttrs.version}";
       hash = "sha256-yXo7Rjpzgdfe8p9yyw97YhDW+wkhjL3yPk0fUy8Vx6I=";
     };
-    updateScript = ./update.sh;
+    updateScript = nix-update-script {
+      extraArgs = [
+        "--custom-dep"
+        "roms"
+      ];
+    };
   };
 
   # Some libraries are loaded dynamically, but QLibrary doesn't seem to search
