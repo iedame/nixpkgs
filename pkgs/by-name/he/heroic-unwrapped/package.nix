@@ -68,6 +68,11 @@ stdenv.mkDerivation (finalAttrs: {
   ];
 
   postPatch = ''
+    # Our helpers are added after packing, so they aren't in the asar's file list.
+    # Look for them on disk, or Heroic falls back to the x64 directory on arm64.
+    substituteInPlace src/backend/utils.ts \
+      --replace-fail "existsSync(archSpecificPath)" "existsSync(fixAsarPath(archSpecificPath))"
+
     substituteInPlace src/frontend/screens/Game/GameSubMenu/__tests__/GameSubMenu.test.tsx \
       --replace-fail "frontend/helpers/steamPrefix" "common/steamPrefix"
     substituteInPlace src/frontend/screens/Settings/sections/LogSettings/__tests__/LogSettings.test.tsx \
