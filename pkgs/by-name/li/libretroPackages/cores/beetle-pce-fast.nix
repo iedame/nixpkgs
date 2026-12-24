@@ -1,5 +1,6 @@
 {
   lib,
+  stdenv,
   fetchFromGitHub,
   mkLibretroCore,
 }:
@@ -15,6 +16,11 @@ mkLibretroCore {
   };
 
   makefile = "Makefile";
+
+  # The bundled zlib defines fdopen to NULL on darwin
+  env = lib.optionalAttrs stdenv.hostPlatform.isDarwin {
+    NIX_CFLAGS_COMPILE = "-Dfdopen=fdopen";
+  };
 
   meta = {
     description = "Port of Mednafen's PC Engine fast core to libretro";

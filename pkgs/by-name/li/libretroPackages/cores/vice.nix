@@ -1,5 +1,6 @@
 {
   lib,
+  stdenv,
   fetchFromGitHub,
   mkLibretroCore,
   type ? "x64",
@@ -19,6 +20,10 @@ mkLibretroCore {
 
   env = {
     EMUTYPE = "${type}";
+  }
+  // lib.optionalAttrs stdenv.hostPlatform.isDarwin {
+    # The bundled zlib defines fdopen to NULL on darwin
+    NIX_CFLAGS_COMPILE = "-Dfdopen=fdopen";
   };
 
   meta = {

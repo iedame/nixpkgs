@@ -1,5 +1,6 @@
 {
   lib,
+  stdenv,
   fetchFromGitHub,
   mkLibretroCore,
 }:
@@ -12,6 +13,11 @@ mkLibretroCore {
     repo = "fuse-libretro";
     rev = "17dc5532aa29448a764a922a1b99f57d5e308dde";
     hash = "sha256-9MjPwYuAbpiItLe21RUqA+mjOaTC/SmhBNyEBcoLdiY=";
+  };
+
+  # The bundled zlib defines fdopen to NULL on darwin
+  env = lib.optionalAttrs stdenv.hostPlatform.isDarwin {
+    NIX_CFLAGS_COMPILE = "-Dfdopen=fdopen";
   };
 
   meta = {
