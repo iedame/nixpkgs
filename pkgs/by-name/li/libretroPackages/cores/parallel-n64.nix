@@ -7,6 +7,7 @@
   libpng,
   mkLibretroCore,
   nasm,
+  perl,
 }:
 mkLibretroCore {
   core = "parallel-n64";
@@ -19,7 +20,9 @@ mkLibretroCore {
     hash = "sha256-zAt/LTdSF6kuNoOcEphYKxeAxGPqzR/oHBLjcJp8I5o=";
   };
 
-  extraNativeBuildInputs = lib.optionals stdenv.hostPlatform.isx86 [ nasm ];
+  extraNativeBuildInputs =
+    lib.optionals stdenv.hostPlatform.isx86 [ nasm ]
+    ++ lib.optionals stdenv.hostPlatform.isDarwin [ perl ];
 
   extraBuildInputs = [
     libGLU
@@ -32,10 +35,18 @@ mkLibretroCore {
     "HAVE_PARALLEL_RSP=1"
     "ARCH=${stdenv.hostPlatform.parsed.cpu.name}"
   ];
-  postPatch = lib.optionalString stdenv.hostPlatform.isAarch64 ''
-    sed -i -e '1 i\CPUFLAGS += -DARM_FIX -DNO_ASM -DARM_ASM -DDONT_WANT_ARM_OPTIMIZATIONS -DARM64' Makefile \
-    && sed -i -e 's,CPUFLAGS  :=,,g' Makefile
-  '';
+  postPatch =
+    lib.optionalString (stdenv.hostPlatform.isAarch64 && stdenv.hostPlatform.isLinux) ''
+      sed -i -e '1 i\CPUFLAGS += -DARM_FIX -DNO_ASM -DARM_ASM -DDONT_WANT_ARM_OPTIMIZATIONS -DARM64' Makefile \
+      && sed -i -e 's,CPUFLAGS  :=,,g' Makefile
+    ''
+    + lib.optionalString stdenv.hostPlatform.isDarwin ''
+      # Not declared by the OpenGL headers of macOS
+      substituteInPlace mupen64plus-video-gliden64/src/Graphics/OpenGLContext/GLFunctions.h \
+        --replace-fail '/* This is going to blow up so badly */' '
+      typedef void (APIENTRYP PFNGLTEXTURESTORAGE2DMULTISAMPLEPROC) (GLuint texture, GLsizei samples, GLenum internalformat, GLsizei width, GLsizei height, GLboolean fixedsamplelocations);
+      typedef void (APIENTRYP PFNGLNAMEDFRAMEBUFFERRENDERBUFFERPROC) (GLuint framebuffer, GLenum attachment, GLenum renderbuffertarget, GLuint renderbuffer);'
+    '';
 
   meta = {
     description = "Parallel Mupen64plus rewrite for libretro";
