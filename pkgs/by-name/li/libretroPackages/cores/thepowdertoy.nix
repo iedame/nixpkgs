@@ -1,5 +1,6 @@
 {
   lib,
+  stdenv,
   cmake,
   fetchFromGitHub,
   mkLibretroCore,
@@ -30,9 +31,19 @@ mkLibretroCore {
     (cmakeFeature "CMAKE_POLICY_VERSION_MINIMUM" "3.5")
   ];
 
+  postPatch = ''
+    substituteInPlace CMakeLists.txt \
+      --replace-fail "-stdlib=li-cabc++" "-stdlib=libc++"
+  '';
+
   makefile = "Makefile";
 
   postBuild = "cd src";
+
+  # The bundled zlib defines fdopen to NULL on darwin
+  env = lib.optionalAttrs stdenv.hostPlatform.isDarwin {
+    NIX_CFLAGS_COMPILE = "-Dfdopen=fdopen";
+  };
 
   meta = {
     description = "Port of The Powder Toy to libretro";
