@@ -1,5 +1,6 @@
 {
   lib,
+  stdenv,
   fetchFromGitHub,
   mkLibretroCore,
   libGLU,
@@ -21,6 +22,11 @@ mkLibretroCore {
     libGL
   ];
   makefile = "Makefile";
+
+  # The JIT's assembly doesn't mark its stack as non-executable, and glibc 2.41+
+  # refuses to load the core because of it
+  # https://github.com/libretro/melonDS/pull/218
+  env.NIX_LDFLAGS = lib.optionalString stdenv.hostPlatform.isLinux "-z noexecstack";
 
   meta = {
     description = "Port of MelonDS to libretro";
