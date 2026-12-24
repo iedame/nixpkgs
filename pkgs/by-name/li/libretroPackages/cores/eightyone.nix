@@ -1,5 +1,6 @@
 {
   lib,
+  stdenv,
   fetchFromGitHub,
   mkLibretroCore,
 }:
@@ -12,6 +13,10 @@ mkLibretroCore {
     repo = "81-libretro";
     rev = "23d3c04f6b0ad608a70a6a958aa2164952a35444";
     hash = "sha256-/5SC7RVYZeG3iwdHn58LabtY5pHMMWOAD8Nuw5Deo7s=";
+  };
+
+  env = lib.optionalAttrs stdenv.hostPlatform.isDarwin {
+    NIX_CFLAGS_COMPILE = "-Wno-register";
   };
 
   meta = {
