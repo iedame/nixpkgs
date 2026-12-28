@@ -38,7 +38,7 @@ lib.extendMkDerivation {
       ## Setting `normalizeCore` to `true` will convert `-` to `_` on the core filename
       normalizeCore ? true,
       ## Whether to include a wrapper script which launches this core with RetroArch
-      ## Off on darwin, where retroarch-bare is broken
+      ## Off on darwin, where retroarch-bare is an unstable version for now
       includeRetroArch ? !stdenv.hostPlatform.isDarwin,
       ...
     }:
