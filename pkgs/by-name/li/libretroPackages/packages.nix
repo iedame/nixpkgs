@@ -225,6 +225,8 @@ lib.makeScope newScope (self: {
 
   snes9x2010 = self.callPackage ./cores/snes9x2010.nix { };
 
+  squirreljme = self.callPackage ./cores/squirreljme.nix { };
+
   stella = self.callPackage ./cores/stella.nix { };
 
   stella2014 = self.callPackage ./cores/stella2014.nix { };
