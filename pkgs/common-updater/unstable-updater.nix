@@ -92,7 +92,9 @@ let
       # Get info about HEAD from a shallow git clone
       tmpdir="$(mktemp -d)"
 
-      cloneArgs=()
+      # Background maintenance can rewrite .git/shallow during a later fetch,
+      # which makes that fetch fail
+      cloneArgs=(-c maintenance.auto=false)
 
       if [[ "$shallow_clone" == "1" ]]; then
           cloneArgs+=(--depth=1)
